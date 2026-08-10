@@ -16,6 +16,9 @@
     "cors": "^2.8.6",
     "drizzle-orm": "catalog:",
     "express": "^5.2.1",
+    "minecraft-data": "^3.103.0",
+    "mineflayer": "^4.34.0",
+    "mineflayer-pathfinder": "^2.1.1",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0"
   },

@@ -10,6 +10,10 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: servers
+    description: Minecraft server bot management
+  - name: activity
+    description: Panel activity and logs
 paths:
   /healthz:
     get:
@@ -24,7 +28,190 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /servers:
+    get:
+      operationId: listServers
+      tags: [servers]
+      summary: List configured Minecraft servers
+      responses:
+        "200":
+          description: Configured servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Server"
+    post:
+      operationId: createServer
+      tags: [servers]
+      summary: Add a Minecraft server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServerInput"
+      responses:
+        "201":
+          description: Created server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+        "400":
+          description: Invalid server details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /servers/{id}:
+    put:
+      operationId: updateServer
+      tags: [servers]
+      summary: Update a configured server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServerUpdate"
+      responses:
+        "200":
+          description: Updated server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+        "404":
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteServer
+      tags: [servers]
+      summary: Delete a configured server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "204":
+          description: Server deleted
+        "404":
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /servers/{id}/start:
+    post:
+      operationId: startServer
+      tags: [servers]
+      summary: Start a bot for a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: Server status after starting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+        "404":
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /servers/{id}/stop:
+    post:
+      operationId: stopServer
+      tags: [servers]
+      summary: Stop a bot for a server
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      responses:
+        "200":
+          description: Server status after stopping
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+        "404":
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /servers/{id}/command:
+    post:
+      operationId: sendServerCommand
+      tags: [servers]
+      summary: Send a Minecraft command through a connected bot
+      parameters:
+        - $ref: "#/components/parameters/ServerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandInput"
+      responses:
+        "200":
+          description: Command accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+        "404":
+          description: Server not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Bot is not connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /overview:
+    get:
+      operationId: getOverview
+      tags: [servers]
+      summary: Get dashboard server totals
+      responses:
+        "200":
+          description: Dashboard overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+  /logs:
+    get:
+      operationId: listLogs
+      tags: [activity]
+      summary: List recent activity logs
+      responses:
+        "200":
+          description: Recent activity logs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LogEntry"
 components:
+  parameters:
+    ServerId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +220,85 @@ components:
           type: string
       required:
         - status
+    Server:
+      type: object
+      required:
+        - id
+        - name
+        - host
+        - port
+        - username
+        - authType
+        - version
+        - running
+        - status
+        - connectedAt
+        - reconnectAttempts
+        - lastError
+        - hasAuthPassword
+      properties:
+        id: { type: string }
+        name: { type: string }
+        host: { type: string }
+        port: { type: number, minimum: 1, maximum: 65535 }
+        username: { type: string }
+        authType: { type: string, enum: [offline, microsoft] }
+        version: { type: ["string", "null"] }
+        running: { type: boolean }
+        status:
+          type: string
+          enum: [stopped, connecting, connected, disconnected, error]
+        connectedAt: { type: ["string", "null"], format: date-time }
+        reconnectAttempts: { type: number, minimum: 0 }
+        lastError: { type: ["string", "null"] }
+        hasAuthPassword: { type: boolean }
+    ServerInput:
+      type: object
+      required: [name, host, port, username, authType]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        host: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: number, minimum: 1, maximum: 65535 }
+        username: { type: string, minLength: 1, maxLength: 16 }
+        authType: { type: string, enum: [offline, microsoft] }
+        version: { type: string }
+        authPassword: { type: string, maxLength: 128 }
+        autoReconnect: { type: boolean }
+    ServerUpdate:
+      allOf:
+        - $ref: "#/components/schemas/ServerInput"
+    CommandInput:
+      type: object
+      required: [command]
+      properties:
+        command: { type: string, minLength: 2, maxLength: 256 }
+    CommandResult:
+      type: object
+      required: [success, message, command]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        command: { type: string }
+    Overview:
+      type: object
+      required: [total, connected, connecting, stopped, disconnected]
+      properties:
+        total: { type: number }
+        connected: { type: number }
+        connecting: { type: number }
+        stopped: { type: number }
+        disconnected: { type: number }
+    LogEntry:
+      type: object
+      required: [id, message, level, createdAt]
+      properties:
+        id: { type: string }
+        message: { type: string }
+        level: { type: string, enum: [info, success, warning, error] }
+        createdAt: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
 

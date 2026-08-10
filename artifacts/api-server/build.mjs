@@ -100,6 +100,9 @@ async function buildAll() {
       "puppeteer",
       "puppeteer-core",
       "electron",
+      "mineflayer",
+      "minecraft-data",
+      "mineflayer-pathfinder",
     ],
     sourcemap: "linked",
     plugins: [
