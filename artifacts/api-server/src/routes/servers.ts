@@ -25,6 +25,7 @@ type ServerRecord = {
   authType: AuthType;
   version: string;
   authPassword: string;
+  authRegistered: boolean;
   autoReconnect: boolean;
 };
 
@@ -134,8 +135,17 @@ function normalizeInput(input: any, existing?: ServerRecord): ServerRecord {
       input.authPassword !== undefined && input.authPassword !== ""
         ? String(input.authPassword)
         : existing?.authPassword ?? "",
+    authRegistered: existing?.authRegistered ?? false,
     autoReconnect: input.autoReconnect ?? existing?.autoReconnect ?? true,
   };
+}
+
+function markAuthRegistered(serverId: string) {
+  const servers = readServers();
+  const index = servers.findIndex((server) => server.id === serverId);
+  if (index < 0 || servers[index].authRegistered) return;
+  servers[index] = { ...servers[index], authRegistered: true };
+  writeServers(servers);
 }
 
 function clearReconnect(state: RuntimeState) {
@@ -187,11 +197,13 @@ function connect(server: ServerRecord, state: RuntimeState) {
       const text = String(message).toLowerCase();
       const register = text.includes("/register") || text.includes("register ") || text.includes("kayıt") || text.includes("kayit");
       const login = text.includes("/login") || text.includes("login ") || text.includes("giriş") || text.includes("giris") || text.includes("şifre") || text.includes("sifre");
-      if (register) {
+      if (register && !server.authRegistered) {
         state.authHandled = true;
         bot.chat(`/register ${server.authPassword} ${server.authPassword}`);
+        markAuthRegistered(server.id);
+        server.authRegistered = true;
         addLog(`[${server.name}] Register komutu gönderildi.`, "success");
-      } else if (login) {
+      } else if (login && server.authRegistered) {
         state.authHandled = true;
         bot.chat(`/login ${server.authPassword}`);
         addLog(`[${server.name}] Login komutu gönderildi.`, "success");
@@ -283,9 +295,6 @@ router.post("/servers", (req, res) => {
   try {
     const input = CreateServerBody.parse(req.body);
     const servers = readServers();
-    if (servers.some((server) => server.host === input.host && server.port === input.port)) {
-      return res.status(409).json({ error: "Bu IP ve port zaten ekli." });
-    }
     const server = normalizeInput(input);
     servers.push(server);
     writeServers(servers);
@@ -304,9 +313,6 @@ router.put("/servers/:id", (req, res) => {
     if (index < 0) return res.status(404).json({ error: "Sunucu bulunamadı." });
     const input = UpdateServerBody.parse(req.body);
     const updated = normalizeInput(input, servers[index]);
-    if (servers.some((server, itemIndex) => itemIndex !== index && server.host === updated.host && server.port === updated.port)) {
-      return res.status(409).json({ error: "Bu IP ve port zaten ekli." });
-    }
     const state = runtime.get(updated.id);
     if (state && !state.stopped) stopState(servers[index], state);
     servers[index] = updated;
