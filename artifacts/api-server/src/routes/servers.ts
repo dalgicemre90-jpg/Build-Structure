@@ -45,6 +45,11 @@ type RuntimeState = {
   lastError: string | null;
   stopped: boolean;
   authHandled: boolean;
+  transferTarget?: string;
+  transferBot?: any;
+  transferAttempts: number;
+  transferClearTimer?: NodeJS.Timeout;
+  transferRetryTimer?: NodeJS.Timeout;
   reconnectTimer?: NodeJS.Timeout;
   timeout?: NodeJS.Timeout;
 };
@@ -157,6 +162,12 @@ function stopState(server: ServerRecord, state: RuntimeState) {
   state.stopped = true;
   clearReconnect(state);
   if (state.timeout) clearTimeout(state.timeout);
+  if (state.transferClearTimer) clearTimeout(state.transferClearTimer);
+  if (state.transferRetryTimer) clearTimeout(state.transferRetryTimer);
+  state.transferClearTimer = undefined;
+  state.transferRetryTimer = undefined;
+  state.transferTarget = undefined;
+  state.transferBot = undefined;
   state.status = "stopped";
   state.connectedAt = null;
   if (state.bot) {
@@ -170,6 +181,29 @@ function stopState(server: ServerRecord, state: RuntimeState) {
     }
   }
   addLog(`[${server.name}] Durduruldu.`, "warning");
+}
+
+function clearTransfer(state: RuntimeState) {
+  if (state.transferClearTimer) clearTimeout(state.transferClearTimer);
+  if (state.transferRetryTimer) clearTimeout(state.transferRetryTimer);
+  state.transferClearTimer = undefined;
+  state.transferRetryTimer = undefined;
+  state.transferTarget = undefined;
+  state.transferBot = undefined;
+  state.transferAttempts = 0;
+}
+
+function sendPendingTransfer(server: ServerRecord, state: RuntimeState, bot: any) {
+  if (!state.transferTarget || state.transferAttempts >= 3 || state.stopped || state.bot !== bot) return;
+  const target = state.transferTarget;
+  state.transferAttempts += 1;
+  state.transferBot = bot;
+  state.transferRetryTimer = setTimeout(() => {
+    state.transferRetryTimer = undefined;
+    if (state.stopped || state.bot !== bot || state.status !== "connected" || state.transferTarget !== target) return;
+    bot.chat(`/server ${target}`);
+    addLog(`[${server.name}] Paper sunucu aktarımı tekrar denendi: /server ${target}`, "info");
+  }, 1200);
 }
 
 function connect(server: ServerRecord, state: RuntimeState) {
@@ -218,10 +252,11 @@ function connect(server: ServerRecord, state: RuntimeState) {
       state.reconnectAttempts = 0;
       state.lastError = null;
       addLog(`[${server.name}] Bağlandı.`, "success");
+      sendPendingTransfer(server, state, bot);
     });
 
     bot.on("kicked", (reason: unknown) => {
-      const text = typeof reason === "object" ? JSON.stringify(reason) : String(reason);
+      const text = minecraftReasonText(reason);
       state.lastError = `Kicked: ${text}`;
       addLog(`[${server.name}] Atıldı: ${text}`, "warning");
     });
@@ -236,9 +271,13 @@ function connect(server: ServerRecord, state: RuntimeState) {
       if (state.bot !== bot) return;
       state.bot = null;
       if (state.timeout) clearTimeout(state.timeout);
+      if (state.transferRetryTimer) clearTimeout(state.transferRetryTimer);
+      state.transferRetryTimer = undefined;
+      if (state.transferBot === bot) state.transferBot = undefined;
       state.connectedAt = null;
       state.status = state.stopped ? "stopped" : "disconnected";
-      addLog(`[${server.name}] Bağlantı kesildi${reason ? `: ${String(reason)}` : "."}`, "warning");
+      const text = minecraftReasonText(reason);
+      addLog(`[${server.name}] Bağlantı kesildi${text ? `: ${text}` : "."}`, "warning");
       if (!state.stopped && server.autoReconnect) scheduleReconnect(server, state);
     });
 
@@ -277,6 +316,7 @@ function startBot(server: ServerRecord) {
     lastError: null,
     stopped: false,
     authHandled: false,
+    transferAttempts: 0,
   };
   runtime.set(server.id, state);
   connect(server, state);
@@ -285,6 +325,23 @@ function startBot(server: ServerRecord) {
 
 function asError(error: unknown) {
   return error instanceof Error ? error.message : "İşlem başarısız.";
+}
+
+function minecraftReasonText(reason: unknown): string {
+  if (reason === null || reason === undefined) return "";
+  if (typeof reason === "string") return reason;
+  if (Array.isArray(reason)) return reason.map(minecraftReasonText).filter(Boolean).join("");
+  if (typeof reason !== "object") return String(reason);
+
+  const value = reason as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof value.text === "string") parts.push(value.text);
+  if (typeof value.value === "string") parts.push(value.value);
+  if (typeof value.translate === "string") parts.push(value.translate);
+  if (value.extra) parts.push(minecraftReasonText(value.extra));
+  if (value.value && typeof value.value === "object") parts.push(minecraftReasonText(value.value));
+  const text = parts.join("");
+  return text || JSON.stringify(reason);
 }
 
 const router: IRouter = Router();
@@ -367,6 +424,19 @@ router.post("/servers/:id/command", (req, res) => {
     }
     const command = input.command.trim().replace(/[\r\n]+/g, " ");
     if (!command.startsWith("/")) return res.status(400).json({ error: "Komut / ile başlamalı. Örnek: /list" });
+    const transferMatch = command.match(/^\/server\s+([^\s]+)/i);
+    if (transferMatch) {
+      if (state.transferClearTimer) clearTimeout(state.transferClearTimer);
+      if (state.transferRetryTimer) clearTimeout(state.transferRetryTimer);
+      state.transferTarget = transferMatch[1];
+      state.transferAttempts = 0;
+      state.transferBot = state.bot;
+      state.transferRetryTimer = undefined;
+      state.transferClearTimer = setTimeout(() => {
+        if (state.transferTarget === transferMatch[1]) clearTransfer(state);
+      }, 20000);
+      addLog(`[${server.name}] Paper sunucu aktarımı başlatıldı: /server ${transferMatch[1]}`, "info");
+    }
     state.bot.chat(command);
     addLog(`[${server.name}] Panel komutu gönderildi: ${command.split(/\s+/)[0]}`, "info");
     return res.json({ success: true, message: "Komut gönderildi.", command });

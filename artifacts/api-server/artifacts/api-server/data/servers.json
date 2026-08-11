@@ -1,0 +1,26 @@
+[
+  {
+    "id": "169084a9-eeeb-4732-954c-99aca4c530d4",
+    "name": "Shdhfjwjaj",
+    "host": "stailymc.skymc.io",
+    "port": 25565,
+    "username": "Seuajxjvja",
+    "authType": "offline",
+    "version": "1.21.1",
+    "authPassword": "",
+    "authRegistered": false,
+    "autoReconnect": true
+  },
+  {
+    "id": "cfb6b8d3-85be-466e-9f56-1f0b0b7b1fd8",
+    "name": "Hegefe",
+    "host": "stailymc.skymc.io",
+    "port": 25565,
+    "username": "Rgegea",
+    "authType": "offline",
+    "version": "1.21.1",
+    "authPassword": "",
+    "authRegistered": false,
+    "autoReconnect": true
+  }
+]
